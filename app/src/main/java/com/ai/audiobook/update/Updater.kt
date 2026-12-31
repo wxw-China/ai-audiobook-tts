@@ -97,8 +97,11 @@ object Updater {
         return "HTTP $code"
     }
 
+    /** 用户点"取消"时抛出；.part 文件保留，下次下载自动从断点续传 */
+    class DownloadCancelled : IllegalStateException("已取消下载")
+
     /**
-     * 下载 APK 到 cache/apk/update.apk，支持断点续传：
+     * 下载 APK 到 cache/apk/update.apk，支持断点续传与中途取消：
      * 中断后重试自动从 update.apk.part 已有字节继续（Range 请求），
      * 服务器不支持 Range 时自动从头下载。完成后改名 update.apk。
      */
@@ -107,6 +110,7 @@ object Updater {
         apkUrl: String,
         onProgress: (Float) -> Unit,
         mirror: String = "",
+        isCancelled: () -> Boolean = { false },
     ): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "apk").apply { mkdirs() }
         val part = File(dir, "update.apk.part")
@@ -138,6 +142,7 @@ object Updater {
                             var acc = start
                             var read: Int
                             while (input.read(buf).also { read = it } != -1) {
+                                if (isCancelled()) throw DownloadCancelled()
                                 o.write(buf, 0, read); acc += read
                                 if (total > 0) onProgress(acc.toFloat() / total)
                             }
@@ -149,6 +154,8 @@ object Updater {
                 }
                 if (out.exists() || part.renameTo(out)) return@withContext out
                 error("下载文件缺失")
+            } catch (e: DownloadCancelled) {
+                throw e   // 取消：不再尝试其他地址，.part 保留供续传
             } catch (e: Exception) { last = e }
         }
         throw IllegalStateException("APK 下载失败（可重试，将自动续传）：${last?.message}")

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 品牌色：深青绿（阅读护眼主色） -->
+    <color name="brand_primary">#00796B</color>
+    <color name="brand_primary_dark">#00695C</color>
+    <color name="brand_on_primary">#FFFFFF</color>
+    <color name="brand_secondary">#26A69A</color>
+    <color name="brand_surface_tint">#E0F2F1</color>
+</resources>

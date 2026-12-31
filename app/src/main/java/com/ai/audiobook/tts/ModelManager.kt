@@ -58,12 +58,20 @@ class ModelManager(private val context: Context) {
         return list.distinct()
     }
 
+    /** 用户点"取消"时抛出；.part 文件保留，下次下载自动从断点续传 */
+    class DownloadCancelled : IOException("已取消下载")
+
     /**
-     * 下载并解压 tar.bz2，支持断点续传：
+     * 下载并解压 tar.bz2，支持断点续传与中途取消：
      * 中断后重试从 <id>.tar.bz2.part 已有字节继续（Range 请求），不支持则从头下载。
+     * isCancelled 返回 true 时立即中止（保留 .part 供续传）。
      */
     @Throws(IOException::class)
-    fun download(info: ModelInfo, onProgress: (Float) -> Unit): File {
+    fun download(
+        info: ModelInfo,
+        onProgress: (Float) -> Unit,
+        isCancelled: () -> Boolean = { false },
+    ): File {
         val part = File(context.cacheDir, info.id + ".tar.bz2.part")
         val tmp = File(context.cacheDir, info.id + ".tar.bz2")
         var last: Exception? = null
@@ -91,6 +99,7 @@ class ModelManager(private val context: Context) {
                             val buf = ByteArray(1 shl 16)
                             var read: Int; var acc = start
                             while (input.read(buf).also { read = it } != -1) {
+                                if (isCancelled()) throw DownloadCancelled()
                                 out.write(buf, 0, read); acc += read
                                 if (total > 0) onProgress(acc / total.toFloat())
                             }
@@ -105,6 +114,8 @@ class ModelManager(private val context: Context) {
                 flattenIfNeeded(modelDir)
                 tmp.delete(); part.delete()
                 return modelDir
+            } catch (e: DownloadCancelled) {
+                throw e   // 取消：不再尝试其他地址，.part 保留供续传
             } catch (e: Exception) { last = e }
         }
         throw IOException("模型下载失败（可重试，将自动续传）：${last?.message}")

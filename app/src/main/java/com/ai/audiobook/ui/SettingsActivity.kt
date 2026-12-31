@@ -38,6 +38,8 @@ class SettingsActivity : AppCompatActivity() {
 
     /** 更新任务进行中标记（防重复下载） */
     @Volatile private var updateBusy = false
+    private var updateJob: kotlinx.coroutines.Job? = null
+    private var modelJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +83,8 @@ class SettingsActivity : AppCompatActivity() {
             val btn = findViewById<Button>(R.id.btnCheckUpdate)
             updateBusy = true
             btn.isEnabled = false
-            lifecycleScope.launch {
+            findViewById<Button>(R.id.btnCancelUpdate).visibility = android.view.View.VISIBLE
+            updateJob = lifecycleScope.launch {
                 try {
                     val info = com.ai.audiobook.update.Updater.check(url, BuildConfig.VERSION_NAME, mirror)
                     tvStatus.text = "发现新版本 v${info.versionName}，开始下载…"
@@ -94,18 +97,25 @@ class SettingsActivity : AppCompatActivity() {
                                 tvStatus.text = "下载中 $pct%（下载期间按钮已锁定，不会重复下载）"
                             }
                         },
-                        mirror = mirror)
+                        mirror = mirror,
+                        isCancelled = { updateJob?.isActive != true })
                     tvStatus.text = "下载完成，正在打开安装器…"
                     com.ai.audiobook.update.Updater.install(this@SettingsActivity, apk)
                 } catch (e: Exception) {
-                    tvStatus.text = "更新失败：${e.message?.take(60)}（可重新点击检查更新）"
+                    tvStatus.text = if (e.message?.contains("取消") == true)
+                        "已取消下载（已下载部分保留，下次将自动续传）"
+                    else "更新失败：${e.message?.take(60)}（可重新点击检查更新）"
                     toast(e.message ?: "检查更新失败")
                 } finally {
                     updateBusy = false
                     btn.isEnabled = true
                     barU.progress = 0
+                    findViewById<Button>(R.id.btnCancelUpdate).visibility = android.view.View.GONE
                 }
             }
+        }
+        findViewById<Button>(R.id.btnCancelUpdate).setOnClickListener {
+            updateJob?.cancel()
         }
     }
 
@@ -123,21 +133,32 @@ class SettingsActivity : AppCompatActivity() {
             prefs.edit().putString("mirror", mirror).apply()
             mm.mirrorPrefix = mirror
             findViewById<Button>(R.id.btnDownload).isEnabled = false
-            lifecycleScope.launch(Dispatchers.IO) {
+            findViewById<Button>(R.id.btnCancelDownload).visibility = android.view.View.VISIBLE
+            modelJob = lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    mm.download(info) { p -> runOnUiThread { bar.progress = (p * 100).toInt() } }
+                    mm.download(info,
+                        onProgress = { p -> runOnUiThread { bar.progress = (p * 100).toInt() } },
+                        isCancelled = { modelJob?.isActive != true })
                     withContext(Dispatchers.Main) {
                         toast("模型下载完成")
                         refreshModelStatus(mm)
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        toast("下载失败：${e.message}")
+                        if (e.message?.contains("取消") == true) {
+                            toast("已取消下载（已下载部分保留，下次自动续传）")
+                        } else toast("下载失败：${e.message}")
                         refreshModelStatus(mm)
+                    }
+                } finally {
+                    withContext(Dispatchers.Main) {
+                        findViewById<Button>(R.id.btnDownload).isEnabled = true
+                        findViewById<Button>(R.id.btnCancelDownload).visibility = android.view.View.GONE
                     }
                 }
             }
         }
+        findViewById<Button>(R.id.btnCancelDownload).setOnClickListener { modelJob?.cancel() }
         findViewById<Button>(R.id.btnDelete).setOnClickListener {
             mm.deleteModel()
             toast("本地模型已删除")
@@ -255,6 +276,14 @@ class SettingsActivity : AppCompatActivity() {
         etSpeed.setText(prefs.getString("global_speed", "1.0"))
         etSpeed.onFocusChangeListener = android.view.View.OnFocusChangeListener { _, _ ->
             prefs.edit().putString("global_speed", etSpeed.text.toString()).apply()
+        }
+
+        // ⑦ 朗读行为
+        val cbKeepOn = findViewById<CheckBox>(R.id.cbKeepScreenOn)
+        cbKeepOn.isChecked = prefs.getBoolean("keep_screen_on", false)
+        cbKeepOn.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("keep_screen_on", checked).apply()
+            toast(if (checked) "听书时屏幕将保持常亮（回到主界面生效）" else "已关闭屏幕常亮")
         }
     }
 

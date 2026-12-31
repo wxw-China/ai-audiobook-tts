@@ -1,79 +1,180 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent">
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true">
 
 <LinearLayout
     android:orientation="vertical"
-    android:padding="24dp"
+    android:padding="16dp"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
+    <!-- 顶栏标题 -->
     <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
         android:text="AI 听书 · 多人朗读"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:textSize="24sp" android:textStyle="bold"
+        android:textColor="?attr/colorPrimary" />
 
-    <Button android:id="@+id/btnImport"
+    <!-- ── 卡片① 书籍 ─────────────────────────── -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="20dp" android:text="📖 导入书籍（TXT / EPUB）" />
+        android:layout_marginTop="12dp" app:cardCornerRadius="16dp"
+        app:cardElevation="2dp" android:layout_gravity="center">
 
-    <TextView android:id="@+id/tvBook"
+        <LinearLayout
+            android:orientation="vertical" android:padding="16dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnImport"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="📖 导入书籍（TXT / EPUB）" />
+
+            <TextView android:id="@+id/tvBook"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="未导入书籍"
+                android:textStyle="bold" android:textSize="15sp" />
+
+            <Spinner android:id="@+id/spinChapters"
+                android:layout_width="match_parent" android:layout_height="48dp"
+                android:layout_marginTop="4dp" />
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="4dp">
+                <Button android:id="@+id/btnPrev" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="◀ 上一章" android:textSize="12sp" />
+                <Button android:id="@+id/btnCatalog" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="☰ 目录" android:textSize="12sp" />
+                <Button android:id="@+id/btnNext" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="下一章 ▶" android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- ── 卡片② 播放 ─────────────────────────── -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp" android:text="未导入书籍" android:textStyle="bold" />
+        android:layout_marginTop="12dp" app:cardCornerRadius="16dp"
+        app:cardElevation="2dp" android:layout_gravity="center">
 
-    <Spinner android:id="@+id/spinChapters"
-        android:layout_width="match_parent" android:layout_height="48dp"
-        android:layout_marginTop="4dp" />
+        <LinearLayout
+            android:orientation="vertical" android:padding="16dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:layout_marginTop="4dp">
-        <Button android:id="@+id/btnPrev" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:text="◀ 上一章" />
-        <Button android:id="@+id/btnCatalog" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:text="☰ 章节目录" />
-        <Button android:id="@+id/btnNext" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:text="下一章 ▶" />
-    </LinearLayout>
+            <!-- 大播放按钮 -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPlayToggle"
+                android:layout_width="match_parent" android:layout_height="64dp"
+                android:text="▶ 开始朗读本章" android:textSize="18sp"
+                app:cornerRadius="16dp" />
 
-    <Button android:id="@+id/btnPlay"
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="8dp">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStop" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="⏹ 停止" android:textSize="12sp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSleep" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="⏰ 定时关闭" android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 倍速 + 自动连播 -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:layout_marginTop="8dp">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSpeedDown" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="48dp" android:layout_height="wrap_content"
+                    android:text="－" android:textSize="16sp"
+                    android:insetLeft="0dp" android:insetRight="0dp"
+                    android:contentDescription="降低语速" />
+                <TextView android:id="@+id/tvSpeed"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:gravity="center"
+                    android:text="语速 1.0x" android:textSize="15sp" android:textStyle="bold" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSpeedUp" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="48dp" android:layout_height="wrap_content"
+                    android:text="＋" android:textSize="16sp"
+                    android:insetLeft="0dp" android:insetRight="0dp"
+                    android:contentDescription="提高语速" />
+            </LinearLayout>
+
+            <CheckBox android:id="@+id/cbAutoNext"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="自动连播下一章（听书模式）" android:textSize="13sp" />
+
+            <ProgressBar android:id="@+id/bar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:max="100" />
+
+            <TextView android:id="@+id/status"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:text="就绪" android:textSize="13sp"
+                android:textColor="?android:attr/textColorSecondary" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- ── 卡片③ 收藏与历史 ─────────────────────── -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="▶ 开始朗读本章" />
+        android:layout_marginTop="12dp" app:cardCornerRadius="16dp"
+        app:cardElevation="2dp" android:layout_gravity="center">
 
-    <Button android:id="@+id/btnBookmark"
+        <LinearLayout
+            android:orientation="vertical" android:padding="16dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <Button android:id="@+id/btnBookmark" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="🔖 收藏书签" android:textSize="12sp" />
+                <Button android:id="@+id/btnHistory" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="🕘 阅读历史" android:textSize="12sp" />
+                <Button android:id="@+id/btnBookmarkList" style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:text="书签列表" android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- ── 卡片④ 模型与设置 ─────────────────────── -->
+    <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="🔖 收藏书签" />
+        android:layout_marginTop="12dp" app:cardCornerRadius="16dp"
+        app:cardElevation="2dp" android:layout_gravity="center">
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal">
-        <Button android:id="@+id/btnHistory" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:text="🕘 阅读历史" />
-        <Button android:id="@+id/btnBookmarkList" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:text="书签列表" />
-    </LinearLayout>
+        <LinearLayout
+            android:orientation="vertical" android:padding="16dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
 
-    <ProgressBar android:id="@+id/bar"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:max="100" />
+            <Button android:id="@+id/btnModel"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="准备本地模型（内置 Kokoro 103 音色）" android:textSize="13sp" />
 
-    <TextView android:id="@+id/status"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp" android:text="就绪" />
-
-    <Button android:id="@+id/btnModel"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="准备本地模型（内置 Kokoro 103 音色）" />
-
-    <Button android:id="@+id/btnSettings"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="12dp" android:text="⚙ 设置中心（模型下载 / 云端 API / AI / 音色）" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSettings"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:text="⚙ 设置中心（模型 / 云端 API / AI / 音色）"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp" android:textSize="13sp"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:textSize="12sp"
+        android:textColor="?android:attr/textColorSecondary"
         android:text="使用说明：①本应用内可直接导入 TXT/EPUB 朗读；②或在系统设置→文字转语音选择「AI 多人朗读引擎」，阅读软件里点朗读即自动分角色朗读；③设置中心可试听/自定义每个角色的音色。" />
 </LinearLayout>
 </ScrollView>

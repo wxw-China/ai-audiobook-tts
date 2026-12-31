@@ -144,4 +144,36 @@ class CoreLogicTest {
         assertTrue("直连应排最后", cands.last() == "https://github.com/a.apk")
         assertTrue("候选不应重复", cands.size == cands.distinct().size)
     }
+
+    /** ⑩ LLM 分析缓存：同文本命中缓存、不同文本不串、LRU 容量淘汰 */
+    @Test
+    fun testAnalysisCache() {
+        val a = listOf(com.ai.audiobook.analyzer.Segment("dialogue", "石昊", text = "我要变强"))
+        val b = listOf(com.ai.audiobook.analyzer.Segment("narration", "narrator", text = "山中岁月长"))
+        com.ai.audiobook.analyzer.AnalysisCache.clear()
+        com.ai.audiobook.analyzer.AnalysisCache.put("textA", a)
+        com.ai.audiobook.analyzer.AnalysisCache.put("textB", b)
+        assertEquals("同文本应命中缓存", a, com.ai.audiobook.analyzer.AnalysisCache.get("textA"))
+        assertEquals("不同文本不串缓存", b, com.ai.audiobook.analyzer.AnalysisCache.get("textB"))
+        assertEquals("未存文本返回 null", null, com.ai.audiobook.analyzer.AnalysisCache.get("textC"))
+        // 超容量（8）后最旧的被淘汰
+        for (i in 0..8) com.ai.audiobook.analyzer.AnalysisCache.put("k$i", b)
+        assertEquals(null, com.ai.audiobook.analyzer.AnalysisCache.get("textA"))
+        assertEquals("新缓存仍可命中", b, com.ai.audiobook.analyzer.AnalysisCache.get("k8"))
+    }
+
+    /** ⑪ 前文上下文回写：AI 分析结果并入 SpeakerMemory，供后续 LLM 参考 */
+    @Test
+    fun testSpeakerMemoryRememberSegments() {
+        val mem = com.ai.audiobook.analyzer.SpeakerMemory
+        mem.reset()
+        val segs = listOf(
+            com.ai.audiobook.analyzer.Segment("dialogue", "云曦", text = "小不点，你要去哪里？"),
+            com.ai.audiobook.analyzer.Segment("narration", "narrator", text = "石昊头也不回地跑远了。"),
+        )
+        mem.remember(segs)
+        assertEquals("最后对话说话人应更新", "云曦", mem.lastDialogueSpeaker)
+        assertTrue("上下文应包含最新文本", mem.recentContext.contains("跑远了"))
+        assertTrue("上下文应包含对话文本", mem.recentContext.contains("小不点"))
+    }
 }

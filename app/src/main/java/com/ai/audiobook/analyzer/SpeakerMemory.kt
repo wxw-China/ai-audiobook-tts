@@ -34,6 +34,14 @@ object SpeakerMemory {
         recentContext = (recentContext + "\n" + text).take(CONTEXT_LIMIT)
     }
 
+    /** AI 分析结果回写记忆：把本次分片的说话人与文本并入上下文，供下一段 LLM 参考 */
+    fun remember(segments: List<Segment>) {
+        for (s in segments.takeLast(20)) {
+            if (s.kind == "dialogue") lastDialogueSpeaker = s.speaker
+            recentContext = (recentContext + "\n" + s.text).take(CONTEXT_LIMIT)
+        }
+    }
+
     /** 整章批量分析前重置（App 内朗读新章节时），系统 TTS 跨调用则保留 */
     fun reset() {
         lastDialogueSpeaker = null

@@ -7,6 +7,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
 import com.ai.audiobook.analyzer.Segment
+import com.ai.audiobook.analyzer.SpeakerMemory
 import com.ai.audiobook.analyzer.TextAnalyzer
 import com.ai.audiobook.analyzer.VoiceRegistry
 import com.ai.audiobook.ai.LlmClient
@@ -92,20 +93,29 @@ class MultiVoiceTtsService : TextToSpeechService() {
 
         // 1) 文本分析（规则版即时完成；LLM 仅在开启且文本较短、含对话时才调用，避免卡首响应）
         //    keepMemory=true：跨调用保留说话人记忆，连续多段对话音色连贯
+        //    AnalysisCache：同一段文本重复朗读时直接复用上次 LLM 结果，不再重复请求
         val paragraphs = text.split("\n")
-        val segments: List<Segment> = runCatching {
+        val cached = if (prefs.getBoolean("use_llm", false))
+            com.ai.audiobook.analyzer.AnalysisCache.get(text) else null
+        val segments: List<Segment> = cached ?: runCatching {
             runBlocking {
                 val fallback = TextAnalyzer.splitLong(TextAnalyzer.analyze(paragraphs, keepMemory = true))
                 if (prefs.getBoolean("use_llm", false) &&
                     text.length <= 1500 && text.contains("“")
                 ) {
-                    TextAnalyzer.analyzeWithAi(paragraphs, llm.apply {
+                    val aiResult = TextAnalyzer.analyzeWithAi(paragraphs, llm.apply {
                         configure(
                             prefs.getString("llm_base_url", "https://api.deepseek.com/v1")!!,
                             prefs.getString("llm_api_key", "")!!,
                             prefs.getString("llm_model", "deepseek-chat")!!,
                         )
                     }, fallback)
+                    // LLM 成功返回（非回落）才入缓存，避免把规则版兜底当 AI 结果存住
+                    if (aiResult !== fallback) {
+                        com.ai.audiobook.analyzer.AnalysisCache.put(text, aiResult)
+                        SpeakerMemory.remember(aiResult)
+                    }
+                    aiResult
                 } else fallback
             }
         }.getOrDefault(TextAnalyzer.splitLong(TextAnalyzer.analyze(paragraphs, keepMemory = true)))

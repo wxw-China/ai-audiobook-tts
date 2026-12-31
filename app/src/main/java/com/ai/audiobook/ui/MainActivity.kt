@@ -8,9 +8,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
 import android.view.View
+import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.Spinner
@@ -21,7 +23,6 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.ai.audiobook.R
-import com.ai.audiobook.analyzer.Segment
 import com.ai.audiobook.analyzer.SpeakerMemory
 import com.ai.audiobook.analyzer.TextAnalyzer
 import com.ai.audiobook.service.SynthesisService
@@ -30,15 +31,19 @@ import com.ai.audiobook.tts.TtsEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
-/** 主界面：导入书籍(TXT/EPUB) → 章节切换 → App 内朗读；历史/书签；模型与 API 配置在设置中心 */
-class MainActivity : AppCompatActivity() {
+/** 主界面：导入书籍(TXT/EPUB) → 章节切换 → App 内朗读；暂停/续播、倍速、定时、自动连播 */
+class MainActivity : AppCompatActivity(),
+    SynthesisService.Listener {
 
     private lateinit var status: TextView
     private lateinit var tvBook: TextView
     private lateinit var bar: ProgressBar
     private lateinit var spinChapters: Spinner
+    private lateinit var btnPlayToggle: Button
+    private lateinit var tvSpeed: TextView
+    private lateinit var cbAutoNext: CheckBox
+    private lateinit var btnSleep: Button
 
     private var chapters: List<String> = emptyList()
     private var chapterTitles: List<String> = emptyList()
@@ -51,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = (binder as SynthesisService.Binder1).service
+            service?.listener = this@MainActivity
         }
         override fun onServiceDisconnected(name: ComponentName?) { service = null }
     }
@@ -66,11 +72,19 @@ class MainActivity : AppCompatActivity() {
         tvBook = findViewById(R.id.tvBook)
         bar = findViewById(R.id.bar)
         spinChapters = findViewById(R.id.spinChapters)
+        btnPlayToggle = findViewById(R.id.btnPlayToggle)
+        tvSpeed = findViewById(R.id.tvSpeed)
+        cbAutoNext = findViewById(R.id.cbAutoNext)
+        btnSleep = findViewById(R.id.btnSleep)
         supportActionBar?.title = "AI 多人朗读引擎"
 
         findViewById<Button>(R.id.btnImport).setOnClickListener { pickBook.launch("*/*") }
         findViewById<Button>(R.id.btnModel).setOnClickListener { prepareModel() }
-        findViewById<Button>(R.id.btnPlay).setOnClickListener { startReading() }
+        btnPlayToggle.setOnClickListener { togglePlay() }
+        findViewById<Button>(R.id.btnStop).setOnClickListener { stopPlay() }
+        findViewById<Button>(R.id.btnSpeedDown).setOnClickListener { adjustSpeed(-0.1f) }
+        findViewById<Button>(R.id.btnSpeedUp).setOnClickListener { adjustSpeed(+0.1f) }
+        btnSleep.setOnClickListener { showSleepDialog() }
         findViewById<Button>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
@@ -80,6 +94,12 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBookmark).setOnClickListener { addBookmark() }
         findViewById<Button>(R.id.btnHistory).setOnClickListener { showHistory() }
         findViewById<Button>(R.id.btnBookmarkList).setOnClickListener { showBookmarks() }
+
+        cbAutoNext.isChecked = prefs.getBoolean("auto_next", true)
+        cbAutoNext.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("auto_next", checked).apply()
+        }
+        refreshSpeedLabel()
 
         spinChapters.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
@@ -94,13 +114,23 @@ class MainActivity : AppCompatActivity() {
             status.text = "本地模型已就绪（完全离线可用）"
             bar.progress = 100
         } else {
-            prepareModel()   // APK 内置模型，首次启动自动解包
+            prepareModel()   // 首次启动自动解包内置模型（完整版）
         }
 
         // 恢复上次阅读
         ReadingStore.currentBook(this)?.let { loadBook(it, showToast = false) }
         // 启动时静默检查更新（已填更新地址才检查；失败不打扰）
         silentCheckUpdate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 设置中心里的"屏幕常亮"开关，回到主界面时生效
+        if (prefs.getBoolean("keep_screen_on", false))
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 同步服务侧播放状态（通知栏暂停后按钮状态保持一致）
+        syncPlayButton()
     }
 
     private val prefs by lazy { getSharedPreferences("ai_tts", MODE_PRIVATE) }
@@ -137,6 +167,93 @@ class MainActivity : AppCompatActivity() {
         bindService(Intent(this, SynthesisService::class.java), conn, Context.BIND_AUTO_CREATE)
     }
     override fun onStop() { unbindService(conn); service = null; super.onStop() }
+
+    // ---------- 播放控制 ----------
+    /** 大按钮：播放/暂停切换 */
+    private fun togglePlay() {
+        val svc = service ?: run { toast("服务未连接，请重试"); return }
+        when {
+            svc.isPlaying -> { svc.pause(); syncPlayButton(); status.text = "已暂停" }
+            svc.isPaused -> { svc.resume(); syncPlayButton(); status.text = "继续播放…" }
+            else -> startReading()
+        }
+    }
+
+    private fun stopPlay() {
+        service?.stopPlayback()
+        syncPlayButton()
+        status.text = "已停止"
+    }
+
+    private fun syncPlayButton() {
+        val svc = service
+        btnPlayToggle.text = when {
+            svc?.isPlaying == true -> "⏸ 暂停"
+            svc?.isPaused == true -> "▶ 继续播放"
+            else -> "▶ 开始朗读本章"
+        }
+    }
+
+    /** 本章自然播完：自动连播下一章（可在界面关闭），否则收尾 */
+    override fun onChapterFinished() {
+        runOnUiThread {
+            syncPlayButton()
+            val autoNext = prefs.getBoolean("auto_next", true)
+            if (autoNext && chapterIndex < chapters.lastIndex) {
+                status.text = "本章播完，自动朗读下一章…"
+                jumpChapter(chapterIndex + 1)
+                startReading()
+            } else {
+                service?.stopPlayback()
+                status.text = if (autoNext) "已读完全书（共${chapters.size}章）" else "本章朗读完毕"
+            }
+        }
+    }
+
+    // ---------- 倍速 ----------
+    private fun adjustSpeed(delta: Float) {
+        val cur = prefs.getString("global_speed", "1.0")?.toFloatOrNull() ?: 1f
+        val next = (cur + delta).coerceIn(0.5f, 2.0f)
+        val snapped = Math.round(next * 10f) / 10f
+        prefs.edit().putString("global_speed", snapped.toString()).apply()
+        refreshSpeedLabel()
+        toast("语速 ${snapped}x（下一段起生效）")
+    }
+
+    private fun refreshSpeedLabel() {
+        val cur = prefs.getString("global_speed", "1.0")?.toFloatOrNull() ?: 1f
+        tvSpeed.text = "语速 ${cur}x"
+    }
+
+    // ---------- 睡眠定时 ----------
+    private fun showSleepDialog() {
+        val svc = service
+        val options = listOf("15 分钟", "30 分钟", "45 分钟", "60 分钟", "90 分钟")
+        if (svc == null) { toast("服务未连接"); return }
+        if (svc.sleepDeadline != 0L) {
+            AlertDialog.Builder(this)
+                .setTitle("睡眠定时")
+                .setMessage("当前定时剩 ${svc.sleepRemainingMin()} 分钟。")
+                .setPositiveButton("取消定时") { _, _ ->
+                    svc.setSleepTimer(0); btnSleep.text = "⏰ 定时关闭"; toast("已取消定时")
+                }
+                .setNegativeButton("改时间") { _, _ -> pickSleep(svc, options) }
+                .show()
+        } else pickSleep(svc, options)
+    }
+
+    private fun pickSleep(svc: SynthesisService, options: List<String>) {
+        AlertDialog.Builder(this)
+            .setTitle("定时关闭（到点自动暂停）")
+            .setItems(options.toTypedArray()) { _, which ->
+                val min = listOf(15, 30, 45, 60, 90)[which]
+                svc.setSleepTimer(min)
+                btnSleep.text = "⏰ 剩 ${svc.sleepRemainingMin()} 分钟"
+                toast("将在 ${min} 分钟后自动暂停")
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
 
     // ---------- 导入 ----------
     private fun importBook(uri: Uri) {
@@ -366,9 +483,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     return@launch
                 }
+                SpeakerMemory.reset()
                 val segments = TextAnalyzer.splitLong(TextAnalyzer.analyze(chapter.split("\n")))
                 withContext(Dispatchers.Main) {
                     service?.startPlay(segments)
+                    syncPlayButton()
                     status.text = "正在朗读第 ${chapterIndex + 1} 章（${segments.size}段）…"
                 }
             } catch (e: Exception) {

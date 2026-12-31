@@ -25,6 +25,9 @@
             android:orientation="horizontal" android:layout_marginTop="8dp">
             <Button android:id="@+id/btnDownload" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="wrap_content" android:text="下载模型" />
+            <Button android:id="@+id/btnCancelDownload" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="取消下载"
+                android:visibility="gone" />
             <Button android:id="@+id/btnDelete" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="wrap_content" android:text="删除模型" />
         </LinearLayout>
@@ -95,6 +98,12 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:hint="全局语速（0.5 ~ 2.0，默认 1.0）" android:inputType="numberDecimal" />
 
+        <!-- ⑦ 朗读行为 -->
+        <CheckBox android:id="@+id/cbKeepScreenOn"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="听书时保持屏幕常亮（回到主界面生效）" android:textSize="13sp" />
+
         <!-- ⑤ 音色管理 -->
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
@@ -138,9 +147,14 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:text="" android:textSize="12sp" />
 
-        <Button android:id="@+id/btnCheckUpdate"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="检查更新" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="4dp">
+            <Button android:id="@+id/btnCheckUpdate" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="检查更新" />
+            <Button android:id="@+id/btnCancelUpdate" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="取消下载"
+                android:visibility="gone" />
+        </LinearLayout>
 
         <Space android:layout_width="match_parent" android:layout_height="40dp" />
     </LinearLayout>
