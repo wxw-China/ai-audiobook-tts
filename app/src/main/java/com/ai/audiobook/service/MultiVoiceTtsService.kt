@@ -198,7 +198,14 @@ class MultiVoiceTtsService : TextToSpeechService() {
         ) as Map<String, Int>
     }.getOrDefault(emptyMap())
 
-    private fun silence(ms: Int): ByteArray = shortsToPcm(ShortArray(24000 * ms / 1000))
+    /** 段间静音缓存（300ms 只生成一次，避免每段重复分配 144KB） */
+    @Volatile private var silenceCache: ByteArray? = null
+
+    private fun silence(ms: Int): ByteArray {
+        if (ms == 300) return silenceCache
+            ?: shortsToPcm(ShortArray(24000 * 300 / 1000)).also { silenceCache = it }
+        return shortsToPcm(ShortArray(24000 * ms / 1000))
+    }
 
     private fun writeChunked(callback: SynthesisCallback, pcm: ByteArray) {
         var off = 0

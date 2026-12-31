@@ -81,12 +81,77 @@ object Updater {
             try {
                 val req = Request.Builder().url(c.trim()).build()
                 return http.newCall(req).execute().use { resp ->
-                    check(resp.isSuccessful) { "HTTP ${resp.code} ($c)" }
+                    check(resp.isSuccessful) { friendlyHttpError(resp.code, c) }
                     resp.body!!.string()
                 }
             } catch (e: Exception) { last = e }
         }
         throw IllegalStateException(err(last?.message ?: "全部失败"))
+    }
+
+    /** HTTP 错误的人话提示（含 GitHub API 限流） */
+    internal fun friendlyHttpError(code: Int, url: String): String {
+        if (code == 403 && url.contains("api.github.com"))
+            return "GitHub API 限流(403)：匿名每小时 60 次，请稍后再试"
+        if (code == 404) return "地址不存在(404)，请检查更新地址"
+        return "HTTP $code"
+    }
+
+    /**
+     * 下载 APK 到 cache/apk/update.apk，支持断点续传：
+     * 中断后重试自动从 update.apk.part 已有字节继续（Range 请求），
+     * 服务器不支持 Range 时自动从头下载。完成后改名 update.apk。
+     */
+    suspend fun download(
+        context: Context,
+        apkUrl: String,
+        onProgress: (Float) -> Unit,
+        mirror: String = "",
+    ): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "apk").apply { mkdirs() }
+        val part = File(dir, "update.apk.part")
+        val out = File(dir, "update.apk")
+        var last: Exception? = null
+        for (c in candidates(apkUrl, mirror)) {
+            try {
+                var start = if (part.exists()) part.length() else 0L
+                val req = Request.Builder().url(c.trim())
+                    .header("Range", "bytes=$start-").build()
+                http.newCall(req).execute().use { resp ->
+                    when {
+                        resp.code == 206 -> { /* 续传，start 保持 */ }
+                        resp.code == 200 -> { start = 0; part.delete() }  // 不支持 Range，从头来
+                        else -> error(friendlyHttpError(resp.code, c))
+                    }
+                    val total = if (resp.code == 206) {
+                        resp.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                            ?: (start + (resp.body?.contentLength() ?: 0L))
+                    } else resp.body!!.contentLength()
+                    // 已完整 → 直接完成
+                    if (total > 0 && start >= total) {
+                        check(part.renameTo(out)) { "文件已存在" }
+                        return@withContext out
+                    }
+                    resp.body!!.byteStream().use { input ->
+                        java.io.FileOutputStream(part, true).use { o ->
+                            val buf = ByteArray(1 shl 16)
+                            var acc = start
+                            var read: Int
+                            while (input.read(buf).also { read = it } != -1) {
+                                o.write(buf, 0, read); acc += read
+                                if (total > 0) onProgress(acc.toFloat() / total)
+                            }
+                            o.flush()
+                            if (total > 0 && acc < total)
+                                error("连接中断（$acc/$total 字节），重试将从断点继续")
+                        }
+                    }
+                }
+                if (out.exists() || part.renameTo(out)) return@withContext out
+                error("下载文件缺失")
+            } catch (e: Exception) { last = e }
+        }
+        throw IllegalStateException("APK 下载失败（可重试，将自动续传）：${last?.message}")
     }
 
     /** 解析响应（独立出来便于单元测试） */
@@ -139,39 +204,6 @@ object Updater {
             if (x != y) return x > y
         }
         return false
-    }
-
-    /** 下载 APK 到 cache/apk/update.apk（直连失败自动走镜像） */
-    suspend fun download(
-        context: Context,
-        apkUrl: String,
-        onProgress: (Float) -> Unit,
-        mirror: String = "",
-    ): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "apk").apply { mkdirs() }
-        val out = File(dir, "update.apk")
-        var last: Exception? = null
-        for (c in candidates(apkUrl, mirror)) {
-            try {
-                val req = Request.Builder().url(c.trim()).build()
-                http.newCall(req).execute().use { resp ->
-                    check(resp.isSuccessful) { "HTTP ${resp.code}" }
-                    val total = resp.body!!.contentLength()
-                    resp.body!!.byteStream().use { input ->
-                        out.outputStream().use { o ->
-                            val buf = ByteArray(1 shl 16)
-                            var read: Int; var acc = 0L
-                            while (input.read(buf).also { read = it } != -1) {
-                                o.write(buf, 0, read); acc += read
-                                if (total > 0) onProgress(acc / total.toFloat())
-                            }
-                        }
-                    }
-                }
-                return@withContext out   // 成功
-            } catch (e: Exception) { last = e }
-        }
-        throw IllegalStateException("APK 下载失败（镜像与直连均不可用）：${last?.message}")
     }
 
     /** 拉起系统安装器 */

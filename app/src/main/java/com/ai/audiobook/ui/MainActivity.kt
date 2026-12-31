@@ -99,6 +99,26 @@ class MainActivity : AppCompatActivity() {
 
         // 恢复上次阅读
         ReadingStore.currentBook(this)?.let { loadBook(it, showToast = false) }
+        // 启动时静默检查更新（已填更新地址才检查；失败不打扰）
+        silentCheckUpdate()
+    }
+
+    private val prefs by lazy { getSharedPreferences("ai_tts", MODE_PRIVATE) }
+
+    /** 启动静默检查更新：有新版本时提示，失败完全静默 */
+    private fun silentCheckUpdate() {
+        val url = prefs.getString("update_url", "") ?: ""
+        if (url.isBlank()) return
+        val mirror = prefs.getString("update_mirror", "") ?: ""
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val info = com.ai.audiobook.update.Updater.check(url, com.ai.audiobook.BuildConfig.VERSION_NAME, mirror)
+                withContext(Dispatchers.Main) {
+                    toast("发现新版本 v${info.versionName}，到设置中心⑥可一键升级")
+                    status.text = "有新版本 v${info.versionName} 可更新（设置中心 → ⑥ 检查更新）"
+                }
+            }  // 失败静默（限流/无网等不影响使用）
+        }
     }
 
     private fun prepareModel() {

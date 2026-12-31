@@ -44,30 +44,70 @@ class ModelManager(private val context: Context) {
     fun isInstalled(info: ModelInfo): Boolean =
         File(modelDir, "model.int8.onnx").exists() || File(modelDir, "model.onnx").exists()
 
-    /** 下载并解压 tar.bz2（用 okio/java 没有原生 bz2，APK 里建议依赖 commons-compress） */
+    /** 内置公共镜像（直连失败自动逐个回落） */
+    private val BUILTIN_MIRRORS = listOf(
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+    )
+
+    private fun candidates(url: String): List<String> {
+        val list = mutableListOf<String>()
+        if (mirrorPrefix.isNotBlank()) list += mirrorPrefix.trimEnd('/') + "/" + url
+        BUILTIN_MIRRORS.forEach { list += it.trimEnd('/') + "/" + url }
+        list += url
+        return list.distinct()
+    }
+
+    /**
+     * 下载并解压 tar.bz2，支持断点续传：
+     * 中断后重试从 <id>.tar.bz2.part 已有字节继续（Range 请求），不支持则从头下载。
+     */
     @Throws(IOException::class)
     fun download(info: ModelInfo, onProgress: (Float) -> Unit): File {
-        val url = if (mirrorPrefix.isNotEmpty()) mirrorPrefix + info.url else info.url
+        val part = File(context.cacheDir, info.id + ".tar.bz2.part")
         val tmp = File(context.cacheDir, info.id + ".tar.bz2")
-        val req = Request.Builder().url(url).build()
-        http.newCall(req).execute().use { resp ->
-            check(resp.isSuccessful) { "下载失败 HTTP ${resp.code}" }
-            val total = resp.body!!.contentLength()
-            resp.body!!.byteStream().use { input ->
-                tmp.outputStream().use { out ->
-                    val buf = ByteArray(1 shl 16)
-                    var read: Int; var acc = 0L
-                    while (input.read(buf).also { read = it } != -1) {
-                        out.write(buf, 0, read); acc += read
-                        if (total > 0) onProgress(acc / total.toFloat())
+        var last: Exception? = null
+        for (url in candidates(info.url)) {
+            try {
+                var start = if (part.exists()) part.length() else 0L
+                val req = Request.Builder().url(url)
+                    .header("Range", "bytes=$start-").build()
+                http.newCall(req).execute().use { resp ->
+                    when {
+                        resp.code == 206 -> { /* 续传 */ }
+                        resp.code == 200 -> { start = 0; part.delete() }
+                        else -> error("下载失败 HTTP ${resp.code}")
+                    }
+                    val total = if (resp.code == 206) {
+                        resp.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+                            ?: (start + (resp.body?.contentLength() ?: 0L))
+                    } else resp.body!!.contentLength()
+                    if (total > 0 && start >= total) {
+                        check(part.renameTo(tmp) || tmp.exists()) { "文件已存在" }
+                        return@use
+                    }
+                    resp.body!!.byteStream().use { input ->
+                        java.io.FileOutputStream(part, true).use { out ->
+                            val buf = ByteArray(1 shl 16)
+                            var read: Int; var acc = start
+                            while (input.read(buf).also { read = it } != -1) {
+                                out.write(buf, 0, read); acc += read
+                                if (total > 0) onProgress(acc / total.toFloat())
+                            }
+                            out.flush()
+                            if (total > 0 && acc < total)
+                                error("连接中断（$acc/$total 字节），重试将从断点继续")
+                        }
                     }
                 }
-            }
+                check(part.renameTo(tmp)) { "下载文件缺失" }
+                extractTarBz2(tmp, modelDir)
+                flattenIfNeeded(modelDir)
+                tmp.delete(); part.delete()
+                return modelDir
+            } catch (e: Exception) { last = e }
         }
-        extractTarBz2(tmp, modelDir)
-        flattenIfNeeded(modelDir)
-        tmp.delete()
-        return modelDir
+        throw IOException("模型下载失败（可重试，将自动续传）：${last?.message}")
     }
 
     /** tar.bz2 解压需引入 org.apache.commons:commons-compress:1.26.0 */
