@@ -85,9 +85,11 @@ class MainActivity : AppCompatActivity(),
         findViewById<Button>(R.id.btnSpeedDown).setOnClickListener { adjustSpeed(-0.1f) }
         findViewById<Button>(R.id.btnSpeedUp).setOnClickListener { adjustSpeed(+0.1f) }
         btnSleep.setOnClickListener { showSleepDialog() }
+        findViewById<Button>(R.id.btnTtsSettings).setOnClickListener { openSystemTtsSettings() }
         findViewById<Button>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        checkTtsEngineVisibility()
         findViewById<Button>(R.id.btnPrev).setOnClickListener { jumpChapter(chapterIndex - 1) }
         findViewById<Button>(R.id.btnNext).setOnClickListener { jumpChapter(chapterIndex + 1) }
         findViewById<Button>(R.id.btnCatalog).setOnClickListener { showCatalog() }
@@ -148,6 +150,39 @@ class MainActivity : AppCompatActivity(),
                     status.text = "有新版本 v${info.versionName} 可更新（设置中心 → ⑥ 检查更新）"
                 }
             }  // 失败静默（限流/无网等不影响使用）
+        }
+    }
+
+    /** 跳转系统"文字转语音"设置页（各 ROM 路径不同，直接拉起最省事） */
+    private fun openSystemTtsSettings() {
+        try {
+            startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                toast("未找到 TTS 设置页，请在设置里搜索「文字转语音」")
+            } catch (e2: Exception) { toast("无法打开系统设置") }
+        }
+    }
+
+    /**
+     * TTS 引擎自检：查系统是否已把本应用识别为 TTS 引擎。
+     * 系统列表看不到时，常见原因是 ROM 列表缓存未刷新（重启手机即恢复）或应用被停用。
+     */
+    private fun checkTtsEngineVisibility() {
+        val tv = findViewById<TextView>(R.id.tvTtsCheck)
+        lifecycleScope.launch(Dispatchers.Default) {
+            val pm = packageManager
+            val i = android.content.Intent(android.speech.tts.TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+                .setPackage(packageName)
+            val services = runCatching { pm.queryIntentServices(i, 0) }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) {
+                if (services.isNotEmpty()) {
+                    tv.text = "✅ 系统已识别本引擎。到「系统 TTS 设置」把它选为默认，即可在阅读 App 里点朗读。"
+                } else {
+                    tv.text = "⚠️ 系统暂未识别本引擎：请重启手机后重试；或在应用信息里检查本应用是否被停用。"
+                }
+            }
         }
     }
 
