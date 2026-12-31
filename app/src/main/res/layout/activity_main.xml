@@ -31,6 +31,8 @@
         android:orientation="horizontal" android:layout_marginTop="4dp">
         <Button android:id="@+id/btnPrev" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="◀ 上一章" />
+        <Button android:id="@+id/btnCatalog" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="☰ 章节目录" />
         <Button android:id="@+id/btnNext" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="wrap_content" android:text="下一章 ▶" />
     </LinearLayout>

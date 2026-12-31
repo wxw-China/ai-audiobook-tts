@@ -78,6 +78,28 @@ class TtsEngine private constructor(context: Context) {
         return engine.generate(text = text, sid = sid, speed = speed)
     }
 
+    /**
+     * 流式合成：模型每生成一小块音频就回调一次 onChunk，首音延迟从"整段合成完"
+     * 降到约 1 秒。shouldContinue() 返回 false 时立即中止生成（停止朗读）。
+     * @return false = 未初始化或合成失败（调用方可回落阻塞式）
+     */
+    fun synthesizeStreaming(
+        text: String, sid: Int, speed: Float = 1.0f,
+        onChunk: (FloatArray) -> Unit,
+        shouldContinue: () -> Boolean = { true },
+    ): Boolean {
+        val engine = tts ?: return false
+        return try {
+            engine.generateWithCallback(text, sid, speed) { chunk ->
+                if (shouldContinue() && chunk.isNotEmpty()) {
+                    onChunk(chunk)
+                    chunk.size          // 返回非 0 = 继续生成
+                } else 0                // 返回 0 = 中止
+            }
+            true
+        } catch (e: Exception) { false }
+    }
+
     fun release() { tts?.release(); tts = null }
 
     companion object {

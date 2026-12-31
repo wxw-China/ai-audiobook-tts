@@ -59,17 +59,28 @@ class SynthesisService : LifecycleService() {
             if (seg.text.isBlank()) continue
             progress = i + 1
             updateNotification("[$progress/$total] ${seg.speaker}: ${seg.text.take(18)}…")
-            // 1) 阻塞合成当前段
-            val audio = engine.synthesize(seg.text, seg.sid, seg.speed)
-            // 2) 创建/复用 AudioTrack 并写入（边合成边播的核心：上一段播完即合成下一段）
-            playPcm(audio.samples, audio.sampleRate)
-            // 3) 段间停顿
+            // 流式合成：生成一小块就写一块（首音延迟约1秒，内存占用恒定）
+            var streamed = false
+            try {
+                streamed = engine.synthesizeStreaming(
+                    seg.text, seg.sid, seg.speed,
+                    onChunk = { chunk -> playPcm(chunk, 24000) },
+                    shouldContinue = { isPlaying },
+                )
+            } catch (e: Exception) { streamed = false }
+            // 流式不可用时回落阻塞式
+            if (!streamed) {
+                val audio = runCatching { engine.synthesize(seg.text, seg.sid, seg.speed) }
+                    .getOrNull() ?: continue
+                playPcm(audio.samples, audio.sampleRate)
+            }
+            // 段间停顿
             kotlinx.coroutines.delay(300)
         }
     }
 
     private fun playPcm(samples: FloatArray, sampleRate: Int) {
-        val bufSize = min(samples.size, 1 shl 16)
+        val bufSize = maxOf(8192, min(samples.size, 1 shl 16))
         if (track == null || track!!.sampleRate != sampleRate) {
             track?.release()
             track = AudioTrack(

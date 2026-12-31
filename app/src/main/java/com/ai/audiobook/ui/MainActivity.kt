@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btnPrev).setOnClickListener { jumpChapter(chapterIndex - 1) }
         findViewById<Button>(R.id.btnNext).setOnClickListener { jumpChapter(chapterIndex + 1) }
+        findViewById<Button>(R.id.btnCatalog).setOnClickListener { showCatalog() }
         findViewById<Button>(R.id.btnBookmark).setOnClickListener { addBookmark() }
         findViewById<Button>(R.id.btnHistory).setOnClickListener { showHistory() }
         findViewById<Button>(R.id.btnBookmarkList).setOnClickListener { showBookmarks() }
@@ -179,6 +180,70 @@ class MainActivity : AppCompatActivity() {
         spinChapters.setSelection(target)
         suppressSpinner = false
         saveProgress()
+        status.text = "已跳到第 ${target + 1} 章：${chapterTitles.getOrElse(target) { "" }}"
+    }
+
+    /**
+     * 章节目录弹窗：搜索标题过滤 / 纯数字输入直达章节号 / 点按跳转。
+     * 千章级列表用 ListView 虚拟化，不卡顿。
+     */
+    private fun showCatalog() {
+        if (chapterTitles.isEmpty()) { toast("请先导入书籍"); return }
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, 0)
+        }
+        val etSearch = android.widget.EditText(this).apply {
+            hint = "搜索标题，或输入章节号（如 500）回车直达"
+            setSingleLine()
+        }
+        val lv = ListView(this)
+        // 显示中的 (实际章节索引, 标题)
+        var shown: List<Pair<Int, String>> = chapterTitles.withIndex().toList().map { it.index to it.value }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1,
+            shown.map { "第${it.first + 1}章  ${it.second}" })
+        lv.adapter = adapter
+
+        etSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim() ?: ""
+                shown = when {
+                    q.isEmpty() -> chapterTitles.withIndex().toList().map { it.index to it.value }
+                    // 纯数字 → 优先显示"直达第N章" + 标题含该数字的章节
+                    q.toIntOrNull() != null -> {
+                        val n = q.toInt()
+                        buildList {
+                            if (n in 1..chapterTitles.size) add((n - 1) to "▶ 直达第 $n 章")
+                            chapterTitles.withIndex()
+                                .filter { it.value.contains(q) }
+                                .forEach { add(it.index to it.value) }
+                        }
+                    }
+                    else -> chapterTitles.withIndex().filter { it.value.contains(q, true) }
+                        .map { it.index to it.value }
+                }
+                lv.adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_list_item_1,
+                    shown.map { "第${it.first + 1}章  ${it.second}" })
+            }
+        })
+
+        container.addView(etSearch)
+        container.addView(lv)
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("章节目录（共 ${chapterTitles.size} 章）")
+            .setView(container)
+            .setNegativeButton("关闭", null)
+            .show()
+        lv.setOnItemClickListener { _, _, which, _ ->
+            dlg.dismiss()
+            val (idx, _) = shown.getOrElse(which) { return@setOnItemClickListener }
+            jumpChapter(idx)
+            // 目录跳转后自动开始朗读本章
+            startReading()
+        }
     }
 
     // ---------- 历史 ----------
