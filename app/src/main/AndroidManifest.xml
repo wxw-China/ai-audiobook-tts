@@ -51,6 +51,8 @@
             android:permission="android.permission.BIND_TTS_SERVICE">
             <intent-filter>
                 <action android:name="android.intent.action.TTS_SERVICE" />
+                <!-- 必须：框架以 MATCH_DEFAULT_ONLY 扫描引擎列表，缺 DEFAULT 会被系统设置忽略 -->
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data
                 android:name="android.speech.tts"
