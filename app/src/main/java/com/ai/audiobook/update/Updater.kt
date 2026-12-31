@@ -105,9 +105,9 @@ object Updater {
     class DownloadCancelled : IllegalStateException("已取消下载")
 
     /**
-     * 下载 APK 到 cache/apk/update.apk，支持断点续传与中途取消：
-     * 中断后重试自动从 update.apk.part 已有字节继续（Range 请求），
-     * 服务器不支持 Range 时自动从头下载。完成后改名 update.apk。
+     * 下载 APK 到 cache/apk/，支持断点续传与中途取消。
+     * 修复：断点文件按目标 URL 区分（旧版固定 update.apk.part，跨版本续传会拼出坏包）；
+     * 下载完成后校验 ZIP 结构与包信息，无效文件自动删除并换下一个地址重下。
      */
     suspend fun download(
         context: Context,
@@ -117,11 +117,13 @@ object Updater {
         isCancelled: () -> Boolean = { false },
     ): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "apk").apply { mkdirs() }
-        val part = File(dir, "update.apk.part")
-        val out = File(dir, "update.apk")
+        val part = File(dir, "update-" + urlHash(apkUrl) + ".apk.part")
+        val out = File(dir, "update-" + urlHash(apkUrl) + ".apk")
         var last: Exception? = null
         for (c in candidates(apkUrl, mirror)) {
             try {
+                // 上一轮候选下载完但校验失败留下的坏文件 → 清掉从头来
+                if (out.exists() && !isValidApkFile(out)) out.delete()
                 var start = if (part.exists()) part.length() else 0L
                 val req = Request.Builder().url(c.trim())
                     .header("Range", "bytes=$start-").build()
@@ -135,9 +137,10 @@ object Updater {
                         resp.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
                             ?: (start + (resp.body?.contentLength() ?: 0L))
                     } else resp.body!!.contentLength()
-                    // 已完整 → 直接完成
+                    // 已完整 → 校验后直接完成
                     if (total > 0 && start >= total) {
                         check(part.renameTo(out)) { "文件已存在" }
+                        verifyApk(context, out)   // 无效会抛异常 → 删除后尝试下一候选
                         return@withContext out
                     }
                     resp.body!!.byteStream().use { input ->
@@ -156,13 +159,45 @@ object Updater {
                         }
                     }
                 }
-                if (out.exists() || part.renameTo(out)) return@withContext out
+                if (out.exists() || part.renameTo(out)) {
+                    verifyApk(context, out)   // 校验失败抛异常 → 删除坏文件换下一候选
+                    return@withContext out
+                }
                 error("下载文件缺失")
             } catch (e: DownloadCancelled) {
                 throw e   // 取消：不再尝试其他地址，.part 保留供续传
-            } catch (e: Exception) { last = e }
+            } catch (e: Exception) {
+                // 校验失败/下载失败 → 清理本次产物，尝试下一候选
+                if (out.exists() && !isValidApkFile(out)) out.delete()
+                last = e
+            }
         }
         throw IllegalStateException("APK 下载失败（可重试，将自动续传）：${last?.message}")
+    }
+
+    /** 短哈希：断点文件按目标 URL 区分，避免跨版本续传污染 */
+    internal fun urlHash(url: String): String =
+        java.security.MessageDigest.getInstance("MD5")
+            .digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(10)
+
+    /** 轻量校验：文件足够大且是 ZIP 结构（APK 即 ZIP，文件头 "PK"） */
+    internal fun isValidApkFile(f: File): Boolean {
+        if (!f.exists() || f.length() < 1_000_000L) return false
+        java.io.DataInputStream(java.io.FileInputStream(f)).use { s ->
+            val head = ByteArray(2)
+            if (s.read(head) != 2) return false
+            return head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()
+        }
+    }
+
+    /** 完整校验：让系统解析一次包信息（解析不出 = 坏包，抛异常） */
+    internal fun verifyApk(context: Context, f: File) {
+        if (!isValidApkFile(f)) throw IllegalStateException("下载的文件无效（损坏或被劫持），已自动清理，请重试")
+        val pi = context.packageManager.getPackageArchiveInfo(f.absolutePath, 0)
+        if (pi == null) {
+            f.delete()
+            throw IllegalStateException("APK 解析失败（文件不完整），已删除坏包，请重试下载")
+        }
     }
 
     /** 解析响应（独立出来便于单元测试） */
@@ -217,8 +252,9 @@ object Updater {
         return false
     }
 
-    /** 拉起系统安装器 */
+    /** 拉起系统安装器（拉起前先校验包完整性，坏包直接报错而不弹系统的"解析失败"） */
     fun install(context: Context, apk: File) {
+        verifyApk(context, apk)
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")

@@ -176,4 +176,37 @@ class CoreLogicTest {
         assertTrue("上下文应包含最新文本", mem.recentContext.contains("跑远了"))
         assertTrue("上下文应包含对话文本", mem.recentContext.contains("小不点"))
     }
+
+    /** ⑫ 断点文件按 URL 区分（修复跨版本续传拼出坏包） */
+    @Test
+    fun testUrlHashStableAndDistinct() {
+        val u = com.ai.audiobook.update.Updater
+        val h1 = u.urlHash("https://github.com/a/v0.6.4.apk")
+        val h2 = u.urlHash("https://github.com/a/v0.6.5.apk")
+        val h3 = u.urlHash("https://github.com/a/v0.6.4.apk")
+        assertEquals("同 URL 哈希应一致", h1, h3)
+        assertTrue("不同 URL 哈希应不同", h1 != h2)
+        assertEquals("哈希长度应为10", 10, h1.length)
+    }
+
+    /** ⑬ APK 文件有效性校验（防把 HTML 错误页/截断文件当安装包） */
+    @Test
+    fun testIsValidApkFile() {
+        val u = com.ai.audiobook.update.Updater
+        val tmp = java.io.File.createTempFile("apktest", ".apk")
+        // 坏文件 1：太小
+        tmp.writeBytes(byteArrayOf('P'.code.toByte(), 'K'.code.toByte(), 0, 0))
+        assertTrue("小于1MB应判无效", !u.isValidApkFile(tmp))
+        // 坏文件 2：够大但头不是 PK
+        val junk = ByteArray(1_100_000)
+        tmp.writeBytes(junk)
+        assertTrue("非ZIP头应判无效", !u.isValidApkFile(tmp))
+        // 好文件：够大且 ZIP 头
+        junk[0] = 'P'.code.toByte(); junk[1] = 'K'.code.toByte()
+        tmp.writeBytes(junk)
+        assertTrue("PK头+足够大应判有效", u.isValidApkFile(tmp))
+        // 不存在的文件
+        assertTrue("不存在应判无效", !u.isValidApkFile(java.io.File(tmp.path + ".no")))
+        tmp.delete()
+    }
 }
