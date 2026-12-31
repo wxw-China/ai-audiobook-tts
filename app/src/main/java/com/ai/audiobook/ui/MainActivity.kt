@@ -12,7 +12,6 @@ import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.Spinner
@@ -42,7 +41,7 @@ class MainActivity : AppCompatActivity(),
     private lateinit var spinChapters: Spinner
     private lateinit var btnPlayToggle: Button
     private lateinit var tvSpeed: TextView
-    private lateinit var cbAutoNext: CheckBox
+    private lateinit var cbAutoNext: android.widget.CompoundButton
     private lateinit var btnSleep: Button
 
     private var chapters: List<String> = emptyList()
@@ -79,7 +78,6 @@ class MainActivity : AppCompatActivity(),
         supportActionBar?.title = "AI 多人朗读引擎"
 
         findViewById<Button>(R.id.btnImport).setOnClickListener { pickBook.launch("*/*") }
-        findViewById<Button>(R.id.btnModel).setOnClickListener { prepareModel() }
         btnPlayToggle.setOnClickListener { togglePlay() }
         findViewById<Button>(R.id.btnStop).setOnClickListener { stopPlay() }
         findViewById<Button>(R.id.btnSpeedDown).setOnClickListener { adjustSpeed(-0.1f) }
@@ -137,14 +135,14 @@ class MainActivity : AppCompatActivity(),
 
     private val prefs by lazy { getSharedPreferences("ai_tts", MODE_PRIVATE) }
 
-    /** 启动静默检查更新：有新版本时提示，失败完全静默 */
+    /** 启动静默检查更新：更新地址内置，有新版本时提示，失败完全静默 */
     private fun silentCheckUpdate() {
-        val url = prefs.getString("update_url", "") ?: ""
-        if (url.isBlank()) return
         val mirror = prefs.getString("update_mirror", "") ?: ""
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
-                val info = com.ai.audiobook.update.Updater.check(url, com.ai.audiobook.BuildConfig.VERSION_NAME, mirror)
+                val info = com.ai.audiobook.update.Updater.check(
+                    com.ai.audiobook.update.Updater.DEFAULT_UPDATE_URL,
+                    com.ai.audiobook.BuildConfig.VERSION_NAME, mirror)
                 withContext(Dispatchers.Main) {
                     toast("发现新版本 v${info.versionName}，到设置中心⑥可一键升级")
                     status.text = "有新版本 v${info.versionName} 可更新（设置中心 → ⑥ 检查更新）"

@@ -57,36 +57,25 @@ class SettingsActivity : AppCompatActivity() {
         setupUpdateSection()
     }
 
-    // ---------- ⑥ 检查更新 ----------
+    // ---------- ⑥ 检查更新（更新地址内置，无需用户配置） ----------
     private fun setupUpdateSection() {
-        val etUrl = findViewById<EditText>(R.id.etUpdateUrl)
-        val etMirror = findViewById<EditText>(R.id.etUpdateMirror)
         val barU = findViewById<android.widget.ProgressBar>(R.id.barUpdate)
         val tvStatus = findViewById<TextView>(R.id.tvUpdateStatus)
-        etUrl.setText(prefs.getString("update_url", ""))
-        etMirror.setText(prefs.getString("update_mirror", ""))
-        etUrl.onFocusChangeListener = android.view.View.OnFocusChangeListener { _, _ ->
-            prefs.edit().putString("update_url", etUrl.text.toString().trim()).apply()
-        }
-        etMirror.onFocusChangeListener = android.view.View.OnFocusChangeListener { _, _ ->
-            prefs.edit().putString("update_mirror", etMirror.text.toString().trim()).apply()
-        }
+        val mirror = prefs.getString("update_mirror", "") ?: ""
 
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
-            val url = etUrl.text.toString().trim()
-            if (url.isEmpty()) { toast("请先填写更新地址"); return@setOnClickListener }
             // 已有下载任务进行中 → 不再重复下载
             if (updateBusy) { toast("更新任务进行中，请等待完成（可看下方进度）"); return@setOnClickListener }
-            val mirror = etMirror.text.toString().trim()
-            prefs.edit().putString("update_url", url).putString("update_mirror", mirror).apply()
-            tvStatus.text = "正在检查更新…"
             val btn = findViewById<Button>(R.id.btnCheckUpdate)
+            tvStatus.text = "正在检查更新…"
             updateBusy = true
             btn.isEnabled = false
             findViewById<Button>(R.id.btnCancelUpdate).visibility = android.view.View.VISIBLE
             updateJob = lifecycleScope.launch {
                 try {
-                    val info = com.ai.audiobook.update.Updater.check(url, BuildConfig.VERSION_NAME, mirror)
+                    val info = com.ai.audiobook.update.Updater.check(
+                        com.ai.audiobook.update.Updater.DEFAULT_UPDATE_URL,
+                        BuildConfig.VERSION_NAME, mirror)
                     tvStatus.text = "发现新版本 v${info.versionName}，开始下载…"
                     val apk = com.ai.audiobook.update.Updater.download(
                         this@SettingsActivity, info.apkUrl,

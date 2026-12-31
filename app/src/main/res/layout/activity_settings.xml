@@ -130,15 +130,7 @@
 
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textSize="12sp" android:textColor="#888888"
-            android:text="方式①（推荐）GitHub Releases：填 https://api.github.com/repos/你的用户名/仓库名/releases/latest，以后发新版只需把 APK 传到 Release（tag 写 v0.6.0），自动识别版本、自动挑精简版-arm64 包。\n方式② 清单 JSON：填一个静态 JSON 地址 {&quot;versionCode&quot;:6,&quot;versionName&quot;:&quot;0.6.0&quot;,&quot;apkUrl&quot;:&quot;…&quot;}。更新只下载 APK，模型/书架/设置全部保留。" />
-
-        <EditText android:id="@+id/etUpdateUrl"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:hint="更新地址（GitHub Releases API 或清单 JSON）" android:inputType="textUri" />
-
-        <EditText android:id="@+id/etUpdateMirror"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:hint="下载镜像前缀（可选，GitHub 直连慢时填，如 https://gh-proxy.com/ ）。不填则自动尝试公共镜像" android:inputType="textUri" />
+            android:text="更新只下载 APK，模型/书架/设置全部保留。下载中断会自动续传。" />
 
         <ProgressBar android:id="@+id/barUpdate" style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />

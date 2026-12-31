@@ -25,6 +25,10 @@ import java.util.concurrent.TimeUnit
  */
 object Updater {
 
+    /** 内置更新地址：设置页不再让用户填，检查更新开箱即用 */
+    const val DEFAULT_UPDATE_URL =
+        "https://api.github.com/repos/wxw-China/ai-audiobook-tts/releases/latest"
+
     data class UpdateInfo(
         val versionCode: Int = 0,
         val versionName: String,
