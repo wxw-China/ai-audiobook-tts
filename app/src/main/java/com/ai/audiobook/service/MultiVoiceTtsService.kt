@@ -1,0 +1,171 @@
+package com.ai.audiobook.service
+
+import android.media.AudioFormat
+import android.speech.tts.SynthesisCallback
+import android.speech.tts.SynthesisRequest
+import android.speech.tts.TextToSpeech
+import android.speech.tts.TextToSpeechService
+import android.speech.tts.Voice
+import com.ai.audiobook.analyzer.Segment
+import com.ai.audiobook.analyzer.TextAnalyzer
+import com.ai.audiobook.analyzer.VoiceRegistry
+import com.ai.audiobook.ai.LlmClient
+import com.ai.audiobook.tts.TtsEngine
+import kotlinx.coroutines.runBlocking
+import java.util.Locale
+
+/**
+ * 系统 TTS 引擎：任何阅读 App（阅读/Legado、静读天下等）在"朗读引擎"里选择本应用后，
+ * 点朗读即把正文文本传入本服务。
+ *
+ * 管线：收到文本 → 规则拆分旁白/对话（可选 LLM 角色识别+情感标注）→
+ *       Kokoro 多音色逐段合成 → 流式回传给阅读 App 播放（边合成边播）。
+ */
+class MultiVoiceTtsService : TextToSpeechService() {
+
+    private val engine by lazy { TtsEngine.get(this) }
+    private val prefs by lazy { getSharedPreferences("ai_tts", MODE_PRIVATE) }
+    private val llm by lazy { LlmClient() }
+
+    @Volatile private var stopped = false
+
+    override fun onGetLanguage(): Array<String> = arrayOf("zh-CN", "zh", "en-US")
+
+    override fun onIsLanguageAvailable(language: String?, country: String?, variant: String?): Int =
+        when {
+            language == "zh" || language == "chi" -> TextToSpeech.LANG_COUNTRY_AVAILABLE
+            language == "en" || language == "eng" -> TextToSpeech.LANG_AVAILABLE
+            else -> TextToSpeech.LANG_NOT_SUPPORTED
+        }
+
+    override fun onLoadLanguage(language: String?, country: String?, variant: String?): Int =
+        onIsLanguageAvailable(language, country, variant)
+
+    override fun onGetVoices(): List<Voice> = listOf(
+        Voice("zh_cn_multi", Locale.SIMPLIFIED_CHINESE, Voice.QUALITY_HIGH,
+            Voice.LATENCY_NORMAL, false, setOf("ai_multi_voice", "multi_speaker")),
+    )
+
+    override fun onGetDefaultVoiceNameFor(language: String?, country: String?, variant: String?): String =
+        "zh_cn_multi"
+
+    override fun onIsValidVoiceName(voiceName: String?): Int =
+        if (voiceName == "zh_cn_multi") TextToSpeech.SUCCESS else TextToSpeech.ERROR
+
+    /** 阅读软件停止朗读 */
+    override fun onStop() {
+        stopped = true
+    }
+
+    /** 阅读软件每次朗读调用此方法（一段/一句正文） */
+    override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
+        val text = request.charSequenceText?.toString() ?: request.text
+        val rateScale = (request.speechRate / 100f).coerceIn(0.5f, 2.0f)
+
+        stopped = false
+        if (text.isBlank()) { callback.done(); return }
+        callback.start(24000, AudioFormat.ENCODING_PCM_16BIT, 1)
+
+        val engineMode = prefs.getString("engine_mode", "auto") ?: "auto"
+        val globalSpeed = prefs.getString("global_speed", "1.0")?.toFloatOrNull()?.coerceIn(0.5f, 2f) ?: 1f
+        val localReady = engine.init()
+        val useCloud = when (engineMode) {
+            "cloud" -> true
+            "local" -> false
+            else -> !localReady     // 自动：本地优先，无本地模型时用云端
+        }
+
+        // 1) 文本分析（规则版；LLM 开启时增强，失败自动回落）
+        //    keepMemory=true：跨调用保留说话人记忆，连续多段对话音色连贯
+        val paragraphs = text.split("\n")
+        val segments: List<Segment> = runCatching {
+            runBlocking {
+                val fallback = TextAnalyzer.splitLong(TextAnalyzer.analyze(paragraphs, keepMemory = true))
+                if (prefs.getBoolean("use_llm", false)) {
+                    TextAnalyzer.analyzeWithAi(paragraphs, llm.apply {
+                        configure(
+                            prefs.getString("llm_base_url", "https://api.deepseek.com/v1")!!,
+                            prefs.getString("llm_api_key", "")!!,
+                            prefs.getString("llm_model", "deepseek-chat")!!,
+                        )
+                    }, fallback)
+                } else fallback
+            }
+        }.getOrDefault(TextAnalyzer.splitLong(TextAnalyzer.analyze(paragraphs, keepMemory = true)))
+
+        VoiceRegistry.assign(segments, loadVoiceOverrides())
+
+        val cloudTts = com.ai.audiobook.ai.CloudTtsClient()
+
+        // 2) 逐段合成 → 流式回传（阅读 App 边收边播）
+        for (seg in segments) {
+            if (stopped) return
+            val speed = (seg.speed * rateScale * globalSpeed).coerceIn(0.5f, 2.0f)
+            val samples: FloatArray? = runCatching {
+                if (useCloud) {
+                    cloudTts.synthesize(
+                        prefs.getString("tts_base_url", "https://api.openai.com/v1")!!,
+                        prefs.getString("tts_api_key", "")!!,
+                        prefs.getString("tts_model", "tts-1")!!,
+                        prefs.getString("tts_voice", "alloy")!!,
+                        seg.text, speed,
+                    )
+                } else {
+                    engine.synthesize(seg.text, seg.sid, speed).samples
+                }
+            }.getOrNull()
+            if (samples == null) {
+                // 云端失败且有本地模型 → 回落本地
+                if (useCloud && localReady) {
+                    val audio = runCatching { engine.synthesize(seg.text, seg.sid, speed) }
+                        .getOrNull() ?: continue
+                    writeChunked(callback, floatToPcm(audio.samples))
+                } else continue
+            } else {
+                writeChunked(callback, floatToPcm(samples))
+            }
+            writeChunked(callback, silence(300))
+        }
+        callback.done()
+    }
+
+    /** 加载设置中心里用户自定义的角色音色覆盖 */
+    private fun loadVoiceOverrides(): Map<String, Int> = runCatching {
+        com.google.gson.Gson().fromJson(
+            prefs.getString("voice_overrides", "{}") ?: "{}",
+            object : com.google.gson.reflect.TypeToken<Map<String, Int>>() {}.type
+        ) as Map<String, Int>
+    }.getOrDefault(emptyMap())
+
+    private fun silence(ms: Int): ByteArray = shortsToPcm(ShortArray(24000 * ms / 1000))
+
+    private fun writeChunked(callback: SynthesisCallback, pcm: ByteArray) {
+        var off = 0
+        val chunk = 8192
+        while (off < pcm.size) {
+            if (stopped) return
+            val n = minOf(chunk, pcm.size - off)
+            callback.audioAvailable(pcm, off, n)
+            off += n
+        }
+    }
+
+    private fun floatToPcm(samples: FloatArray): ByteArray {
+        val shorts = ShortArray(samples.size)
+        for (i in samples.indices) {
+            shorts[i] = (samples[i].coerceIn(-1f, 1f) * 32767).toInt().toShort()
+        }
+        return shortsToPcm(shorts)
+    }
+
+    /** ShortArray -> little-endian PCM16 ByteArray */
+    private fun shortsToPcm(shorts: ShortArray): ByteArray {
+        val bytes = ByteArray(shorts.size * 2)
+        for (i in shorts.indices) {
+            val v = shorts[i].toInt()
+            bytes[i * 2] = (v and 0xFF).toByte()
+            bytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        return bytes
+    }
+}

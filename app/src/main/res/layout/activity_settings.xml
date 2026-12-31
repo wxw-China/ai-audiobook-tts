@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <!-- ① 本地模型管理 -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="① 本地模型（完全离线朗读）" android:textStyle="bold" android:textSize="16sp" />
+
+        <TextView android:id="@+id/tvModelStatus"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="检查中…" />
+
+        <Spinner android:id="@+id/spinModels"
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:layout_marginTop="8dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="8dp">
+            <Button android:id="@+id/btnDownload" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="下载模型" />
+            <Button android:id="@+id/btnDelete" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="删除模型" />
+        </LinearLayout>
+
+        <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+
+        <EditText android:id="@+id/etMirror"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="下载加速镜像前缀（可选，如 https://ghproxy.com/）"
+            android:inputType="textUri" android:textSize="12sp" />
+
+        <!-- ② 第三方 TTS API -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="② 第三方 TTS API（OpenAI 兼容，GPT-SoVITS/CosyVoice 自建网关均可）"
+            android:textStyle="bold" android:textSize="16sp" />
+
+        <EditText android:id="@+id/etTtsUrl"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="接口地址（如 https://api.openai.com/v1）" android:inputType="textUri" />
+        <EditText android:id="@+id/etTtsKey"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="API Key" android:inputType="textPassword" />
+        <EditText android:id="@+id/etTtsModel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="模型名（如 tts-1）" android:inputType="text" />
+        <EditText android:id="@+id/etTtsVoice"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="音色（如 alloy / onyx / 自建服务音色名）" android:inputType="text" />
+
+        <Button android:id="@+id/btnTtsTest"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="试听云端语音" />
+
+        <!-- ③ AI (LLM) -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="③ AI 大模型（角色识别 + 情感标注）" android:textStyle="bold" android:textSize="16sp" />
+
+        <EditText android:id="@+id/etLlmUrl"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="LLM 地址（OpenAI 兼容，如 https://api.deepseek.com/v1）" android:inputType="textUri" />
+        <EditText android:id="@+id/etLlmKey"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="API Key" android:inputType="textPassword" />
+        <EditText android:id="@+id/etLlmModel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="模型名（如 deepseek-chat / glm-4-flash）" android:inputType="text" />
+
+        <CheckBox android:id="@+id/cbUseLlm"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="启用 AI 角色识别与情感标注（关闭则用规则版，更快更省）" />
+
+        <Button android:id="@+id/btnLlmTest"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="测试 LLM 连接" />
+
+        <!-- ④ 引擎模式 -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="④ 朗读引擎模式" android:textStyle="bold" android:textSize="16sp" />
+
+        <Spinner android:id="@+id/spinEngineMode"
+            android:layout_width="match_parent" android:layout_height="48dp" />
+
+        <EditText android:id="@+id/etGlobalSpeed"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="全局语速（0.5 ~ 2.0，默认 1.0）" android:inputType="numberDecimal" />
+
+        <!-- ⑤ 音色管理 -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="⑤ 音色管理（逐角色试听 / 修改音色编号 0~102）"
+            android:textStyle="bold" android:textSize="16sp" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" android:textColor="#888888"
+            android:text="修改编号后点“试听”可即时生效；点“保存音色”应用到朗读。0-2 英文女声，3-57 中文女声，58-102 中文男声。" />
+
+        <LinearLayout android:id="@+id/voiceContainer"
+            android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <Button android:id="@+id/btnSaveVoices"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="保存音色" />
+
+        <!-- ⑥ 检查更新 -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="⑥ 检查更新（应用内升级，无需重新找安装包）"
+            android:textStyle="bold" android:textSize="16sp" />
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" android:textColor="#888888"
+            android:text="方式①（推荐）GitHub Releases：填 https://api.github.com/repos/你的用户名/仓库名/releases/latest，以后发新版只需把 APK 传到 Release（tag 写 v0.6.0），自动识别版本、自动挑精简版-arm64 包。\n方式② 清单 JSON：填一个静态 JSON 地址 {&quot;versionCode&quot;:6,&quot;versionName&quot;:&quot;0.6.0&quot;,&quot;apkUrl&quot;:&quot;…&quot;}。更新只下载 APK，模型/书架/设置全部保留。" />
+
+        <EditText android:id="@+id/etUpdateUrl"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="更新地址（GitHub Releases API 或清单 JSON）" android:inputType="textUri" />
+
+        <EditText android:id="@+id/etUpdateMirror"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:hint="下载镜像前缀（可选，GitHub 直连慢时填，如 https://gh-proxy.com/ ）。不填则自动尝试公共镜像" android:inputType="textUri" />
+
+        <ProgressBar android:id="@+id/barUpdate" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+
+        <TextView android:id="@+id/tvUpdateStatus"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="" android:textSize="12sp" />
+
+        <Button android:id="@+id/btnCheckUpdate"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="检查更新" />
+
+        <Space android:layout_width="match_parent" android:layout_height="40dp" />
+    </LinearLayout>
+</ScrollView>

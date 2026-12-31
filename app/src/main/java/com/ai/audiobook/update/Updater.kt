@@ -33,20 +33,61 @@ object Updater {
     )
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** 检查更新（自动识别 GitHub Releases / 清单 JSON 两种地址） */
-    suspend fun check(url: String, currentVersionName: String): UpdateInfo =
+    /** 内置公共 GitHub 镜像（直连不通时自动逐个回落） */
+    private val BUILTIN_MIRRORS = listOf(
+        "https://gh-proxy.com/",
+        "https://ghfast.top/",
+        "https://ghproxy.net/",
+    )
+
+    /** 对 GitHub 系地址套上镜像前缀，形如 https://gh-proxy.com/https://github.com/… */
+    internal fun withMirror(url: String, mirror: String): String {
+        if (mirror.isBlank()) return url
+        val applies = listOf(
+            "https://github.com/", "https://api.github.com/",
+            "https://raw.githubusercontent.com/", "https://objects.githubusercontent.com/",
+        )
+        return if (applies.any { url.startsWith(it) })
+            mirror.trimEnd('/') + "/" + url else url
+    }
+
+    /** 候选地址：用户自定义镜像 > 内置镜像 > 直连 */
+    private fun candidates(url: String, mirror: String): List<String> {
+        val list = mutableListOf<String>()
+        if (mirror.isNotBlank()) list += withMirror(url, mirror)
+        BUILTIN_MIRRORS.forEach { list += withMirror(url, it) }
+        list += url
+        return list.distinct()
+    }
+
+    /** 供单元测试 */
+    internal fun candidatesForTest(url: String, mirror: String): List<String> = candidates(url, mirror)
+
+    /** 检查更新（自动识别 GitHub Releases / 清单 JSON；直连失败自动走镜像） */
+    suspend fun check(url: String, currentVersionName: String, mirror: String = ""): UpdateInfo =
         withContext(Dispatchers.IO) {
-            val req = Request.Builder().url(url.trim()).build()
-            val body = http.newCall(req).execute().use { resp ->
-                check(resp.isSuccessful) { "更新地址访问失败 HTTP ${resp.code}" }
-                resp.body!!.string()
-            }
+            val body = fetch(url, mirror) { "更新地址访问失败: $it" }
             parseUpdateResponse(url, body, currentVersionName)
         }
+
+    /** 依次尝试 镜像/直连 取回响应体 */
+    private inline fun fetch(url: String, mirror: String, err: (String) -> String): String {
+        var last: Exception? = null
+        for (c in candidates(url, mirror)) {
+            try {
+                val req = Request.Builder().url(c.trim()).build()
+                return http.newCall(req).execute().use { resp ->
+                    check(resp.isSuccessful) { "HTTP ${resp.code} ($c)" }
+                    resp.body!!.string()
+                }
+            } catch (e: Exception) { last = e }
+        }
+        throw IllegalStateException(err(last?.message ?: "全部失败"))
+    }
 
     /** 解析响应（独立出来便于单元测试） */
     fun parseUpdateResponse(url: String, body: String, current: String): UpdateInfo {
@@ -100,28 +141,38 @@ object Updater {
         return false
     }
 
-    /** 下载 APK 到 cache/apk/update.apk */
-    suspend fun download(context: Context, apkUrl: String, onProgress: (Float) -> Unit): File =
-        withContext(Dispatchers.IO) {
-            val dir = File(context.cacheDir, "apk").apply { mkdirs() }
-            val out = File(dir, "update.apk")
-            val req = Request.Builder().url(apkUrl).build()
-            http.newCall(req).execute().use { resp ->
-                check(resp.isSuccessful) { "下载失败 HTTP ${resp.code}" }
-                val total = resp.body!!.contentLength()
-                resp.body!!.byteStream().use { input ->
-                    out.outputStream().use { o ->
-                        val buf = ByteArray(1 shl 16)
-                        var read: Int; var acc = 0L
-                        while (input.read(buf).also { read = it } != -1) {
-                            o.write(buf, 0, read); acc += read
-                            if (total > 0) onProgress(acc / total.toFloat())
+    /** 下载 APK 到 cache/apk/update.apk（直连失败自动走镜像） */
+    suspend fun download(
+        context: Context,
+        apkUrl: String,
+        onProgress: (Float) -> Unit,
+        mirror: String = "",
+    ): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "apk").apply { mkdirs() }
+        val out = File(dir, "update.apk")
+        var last: Exception? = null
+        for (c in candidates(apkUrl, mirror)) {
+            try {
+                val req = Request.Builder().url(c.trim()).build()
+                http.newCall(req).execute().use { resp ->
+                    check(resp.isSuccessful) { "HTTP ${resp.code}" }
+                    val total = resp.body!!.contentLength()
+                    resp.body!!.byteStream().use { input ->
+                        out.outputStream().use { o ->
+                            val buf = ByteArray(1 shl 16)
+                            var read: Int; var acc = 0L
+                            while (input.read(buf).also { read = it } != -1) {
+                                o.write(buf, 0, read); acc += read
+                                if (total > 0) onProgress(acc / total.toFloat())
+                            }
                         }
                     }
                 }
-            }
-            out
+                return@withContext out   // 成功
+            } catch (e: Exception) { last = e }
         }
+        throw IllegalStateException("APK 下载失败（镜像与直连均不可用）：${last?.message}")
+    }
 
     /** 拉起系统安装器 */
     fun install(context: Context, apk: File) {

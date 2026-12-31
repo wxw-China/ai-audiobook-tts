@@ -1,10 +1,7 @@
-# Gradle / Android
 .gradle/
 build/
 local.properties
 .idea/
 *.iml
-
-# 大文件不进 git
 app/libs/*.aar
 app/src/full/assets/tts/

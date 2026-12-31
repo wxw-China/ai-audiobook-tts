@@ -125,4 +125,23 @@ class CoreLogicTest {
         assertEquals("乱序 ASCII 名也应选中 lite-arm64", "https://x/lite64.apk", info.apkUrl)
         assertEquals("0.6.0", info.versionName)
     }
+
+    /** ⑨ 镜像前缀：GitHub 地址正确套前缀，非 GitHub 地址不动，候选顺序正确 */
+    @Test
+    fun testMirrorPrefix() {
+        val u = com.ai.audiobook.update.Updater
+        assertEquals("https://gh-proxy.com/https://github.com/a/b.apk",
+            u.withMirror("https://github.com/a/b.apk", "https://gh-proxy.com/"))
+        assertEquals("https://gh-proxy.com/https://api.github.com/repos/x/y/releases/latest",
+            u.withMirror("https://api.github.com/repos/x/y/releases/latest", "https://gh-proxy.com"))
+        assertEquals("非 GitHub 地址不套前缀", "https://example.com/a.json",
+            u.withMirror("https://example.com/a.json", "https://gh-proxy.com/"))
+        assertEquals("空镜像 = 直连", "https://github.com/a.apk",
+            u.withMirror("https://github.com/a.apk", ""))
+        // 候选顺序：用户镜像 > 内置镜像 > 直连，且去重
+        val cands = u.candidatesForTest("https://github.com/a.apk", "https://gh-proxy.com/")
+        assertEquals("https://gh-proxy.com/https://github.com/a.apk", cands.first())
+        assertTrue("直连应排最后", cands.last() == "https://github.com/a.apk")
+        assertTrue("候选不应重复", cands.size == cands.distinct().size)
+    }
 }
