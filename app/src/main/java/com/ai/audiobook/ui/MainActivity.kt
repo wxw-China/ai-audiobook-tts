@@ -164,23 +164,46 @@ class MainActivity : AppCompatActivity(),
     }
 
     /**
-     * TTS 引擎自检：查系统是否已把本应用识别为 TTS 引擎。
-     * 系统列表看不到时，常见原因是 ROM 列表缓存未刷新（重启手机即恢复）或应用被停用。
+     * TTS 引擎自检（真诊断）：
+     * ① 枚举系统当前能看到的全部 TTS 引擎（含我们自己在内）；
+     * ② 直接构造 TextToSpeech 绑定本引擎做一次真实初始化测试。
+     * 若系统列表里看不到我们，通常是 ROM 列表缓存未刷新（重启手机即恢复）。
      */
     private fun checkTtsEngineVisibility() {
         val tv = findViewById<TextView>(R.id.tvTtsCheck)
         lifecycleScope.launch(Dispatchers.Default) {
-            val pm = packageManager
-            val i = android.content.Intent(android.speech.tts.TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
-                .setPackage(packageName)
-            val services = runCatching { pm.queryIntentServices(i, 0) }.getOrDefault(emptyList())
-            withContext(Dispatchers.Main) {
-                if (services.isNotEmpty()) {
-                    tv.text = "✅ 系统已识别本引擎。到「系统 TTS 设置」把它选为默认，即可在阅读 App 里点朗读。"
-                } else {
-                    tv.text = "⚠️ 系统暂未识别本引擎：请重启手机后重试；或在应用信息里检查本应用是否被停用。"
+            val out = StringBuilder()
+            try {
+                val pm = packageManager
+                val probe = android.content.Intent(
+                    android.speech.tts.TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+                val services = runCatching { pm.queryIntentServices(probe, 0) }.getOrDefault(emptyList())
+                val names = services.mapNotNull { ri ->
+                    runCatching { pm.getApplicationLabel(ri.serviceInfo.applicationInfo).toString() }.getOrNull()
                 }
+                out.append("系统可见引擎(${names.size})：")
+                    .append(if (names.isEmpty()) "无" else names.joinToString("、"))
+                // 真实绑定测试：让系统初始化一次本引擎
+                val bindResult = kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
+                    try {
+                        val tts = android.speech.tts.TextToSpeech(
+                            applicationContext,
+                            { status ->
+                                val msg = if (status == android.speech.tts.TextToSpeech.SUCCESS)
+                                    "✅ 本引擎可正常工作" else "初始化失败(status=$status)"
+                                runCatching { cont.resume(msg) {} }
+                            },
+                            packageName)
+                        cont.invokeOnCancellation { runCatching { tts.shutdown() } }
+                    } catch (t: Throwable) {
+                        runCatching { cont.resume("绑定异常：${t.message?.take(40)}") {} }
+                    }
+                }
+                out.append("\n").append(bindResult)
+            } catch (t: Throwable) {
+                out.append("自检异常：${t.message?.take(50)}")
             }
+            withContext(Dispatchers.Main) { tv.text = out.toString() }
         }
     }
 
