@@ -1,0 +1,128 @@
+package com.ai.audiobook
+
+import com.ai.audiobook.analyzer.SpeakerRegistry
+import com.ai.audiobook.analyzer.TextAnalyzer
+import com.ai.audiobook.analyzer.VoiceRegistry
+import com.ai.audiobook.store.ReadingStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** 核心逻辑真数据测试：用真实《完美世界》GBK 全本验证编码检测/章节切分/角色分析 */
+class CoreLogicTest {
+
+    private fun bookFile(): File {
+        val dir = File("/root/uploads")
+        val f = dir.listFiles()?.firstOrNull { it.name.contains("完美世界") }
+        return f ?: error("测试书籍不存在")
+    }
+
+    /** ① GBK 编码自动检测 */
+    @Test
+    fun testEncodingDetect() {
+        val bytes = bookFile().readBytes()
+        val text = ReadingStore.decodeSmart(bytes)
+        assertTrue("应正确解码出正文", text.contains("石村，位于苍莽山脉中"))
+        assertTrue("不应含乱码占位符", !text.contains("\uFFFD"))
+    }
+
+    /** ② 章节切分：应得到 2000+ 章，首章为序章且标题干净 */
+    @Test
+    fun testChaptersSplit() {
+        val chs = ReadingStore.parseChapters(bookFile())
+        assertTrue("应有 2000~2100 章，实际 ${chs.size}", chs.size in 2000..2100)
+        assertTrue("首项应为序章", chs[0].startsWith("序章"))
+        assertTrue("第2项应为第0001章", chs[1].startsWith("第0001章"))
+        assertTrue("标题行不应是分隔线", chs[1].lineSequence().first().contains("朝气蓬勃"))
+        assertTrue("所有章均不应包含 ==== 分隔线", chs.none { it.contains("==========") })
+    }
+
+    /** ③ 角色分析：第一章应拆出多段，对话有归属，sid 合法 */
+    @Test
+    fun testAnalyzeChapter() {
+        val chs = ReadingStore.parseChapters(bookFile())
+        val segs = TextAnalyzer.splitLong(TextAnalyzer.analyze(chs[1].split("\n")))
+        assertTrue("第一章应拆出 >10 段，实际 ${segs.size}", segs.size > 10)
+        assertTrue("应识别出对话", segs.any { it.kind == "dialogue" })
+        assertTrue("应识别出旁白", segs.any { it.kind == "narration" })
+        VoiceRegistry.assign(segs)
+        assertTrue("所有 sid 应合法", segs.all { it.sid in 0..102 })
+        assertTrue("所有段文本非空", segs.all { it.text.isNotBlank() })
+    }
+
+    /** ④ 跨段落说话人记忆：同名角色音色稳定，女性名映射女声区 */
+    @Test
+    fun testSpeakerMemory() {
+        assertEquals(
+            "同名角色两次映射应一致",
+            SpeakerRegistry.sidFor("石昊"), SpeakerRegistry.sidFor("石昊"),
+        )
+        val female = SpeakerRegistry.sidFor("云曦")
+        assertTrue("女性角色名应落在中文女声区(3~57)，实际 $female", female in 3..57)
+        val male = SpeakerRegistry.sidFor("石中天")
+        assertTrue("男性角色名应落在中文男声区(58~102)，实际 $male", male in 58..102)
+        assertEquals("旁白固定 85", 85, SpeakerRegistry.sidFor("旁白"))
+    }
+
+    /** ⑤ 长段切分：超 180 字的段应被再切且不丢字 */
+    @Test
+    fun testSplitLongKeepsText() {
+        val longText = "这是一个测试句子。".repeat(30)   // 270 字
+        val segs = TextAnalyzer.splitLong(listOf(
+            com.ai.audiobook.analyzer.Segment("narration", "narrator", text = longText)))
+        assertTrue("长段应被切分", segs.size >= 2)
+        val joined = segs.joinToString("") { it.text }
+        assertEquals("切分不应丢字", longText.length, joined.length)
+    }
+
+    /** ⑥ 更新解析：GitHub Releases 模式自动读版本、挑精简版-arm64 包 */
+    @Test
+    fun testUpdateGithubParse() {
+        val json = """
+            {"tag_name":"v0.6.0","body":"修复若干问题",
+             "assets":[
+               {"name":"AI多人朗读TTS引擎-v0.6.0-完整版-arm64.apk","browser_download_url":"https://x/full.apk"},
+               {"name":"AI多人朗读TTS引擎-v0.6.0-精简版-arm64.apk","browser_download_url":"https://x/lite64.apk"},
+               {"name":"AI多人朗读TTS引擎-v0.6.0-精简版-通用.apk","browser_download_url":"https://x/lite.apk"}]}
+        """.trimIndent()
+        val url = "https://api.github.com/repos/foo/bar/releases/latest"
+        val info = com.ai.audiobook.update.Updater.parseUpdateResponse(url, json, "0.5.2")
+        assertEquals("0.6.0", info.versionName)
+        assertEquals("应优先精简版-arm64", "https://x/lite64.apk", info.apkUrl)
+        // 同版本应判定无更新
+        try {
+            com.ai.audiobook.update.Updater.parseUpdateResponse(url, json, "0.6.0")
+            error("同版本不应报更新")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("已是最新版本"))
+        }
+    }
+
+    /** ⑦ 更新解析：清单 JSON 模式 + 版本号比较 */
+    @Test
+    fun testUpdateManifestParse() {
+        val json = """{"versionCode":7,"versionName":"0.7.0","apkUrl":"https://s/a.apk","notes":"n"}"""
+        val url = "https://example.com/update.json"
+        val info = com.ai.audiobook.update.Updater.parseUpdateResponse(url, json, "0.5.2")
+        assertEquals("https://s/a.apk", info.apkUrl)
+        assertTrue(com.ai.audiobook.update.Updater.isNewer("0.5.10", "0.5.9"))
+        assertTrue(com.ai.audiobook.update.Updater.isNewer("v1.0.0", "0.9.9"))
+        assertTrue(!com.ai.audiobook.update.Updater.isNewer("0.5.2", "0.5.2"))
+    }
+
+    /** ⑧ GitHub 附件名为 ASCII（中文被 GitHub 转点号）时也应挑中 lite-arm64 */
+    @Test
+    fun testUpdateGithubAsciiAssetNames() {
+        val json = """
+            {"tag_name":"v0.6.0","body":"n",
+             "assets":[
+               {"name":"AI-TTS-v0.6.0-standard-full-arm64.apk","browser_download_url":"https://x/full.apk"},
+               {"name":"AI-TTS-v0.6.0-lite-arm64.apk","browser_download_url":"https://x/lite64.apk"},
+               {"name":"AI-TTS-v0.6.0-lite-universal.apk","browser_download_url":"https://x/lite.apk"}]}
+        """.trimIndent()
+        val info = com.ai.audiobook.update.Updater.parseGithubRelease(json)
+        assertEquals("乱序 ASCII 名也应选中 lite-arm64", "https://x/lite64.apk", info.apkUrl)
+        assertEquals("0.6.0", info.versionName)
+    }
+}
