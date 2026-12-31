@@ -36,6 +36,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var modelStatus: TextView
     private lateinit var bar: android.widget.ProgressBar
 
+    /** 更新任务进行中标记（防重复下载） */
+    @Volatile private var updateBusy = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
@@ -70,23 +73,37 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnCheckUpdate).setOnClickListener {
             val url = etUrl.text.toString().trim()
             if (url.isEmpty()) { toast("请先填写更新地址"); return@setOnClickListener }
+            // 已有下载任务进行中 → 不再重复下载
+            if (updateBusy) { toast("更新任务进行中，请等待完成（可看下方进度）"); return@setOnClickListener }
             val mirror = etMirror.text.toString().trim()
             prefs.edit().putString("update_url", url).putString("update_mirror", mirror).apply()
             tvStatus.text = "正在检查更新…"
+            val btn = findViewById<Button>(R.id.btnCheckUpdate)
+            updateBusy = true
+            btn.isEnabled = false
             lifecycleScope.launch {
                 try {
                     val info = com.ai.audiobook.update.Updater.check(url, BuildConfig.VERSION_NAME, mirror)
-                    tvStatus.text = "发现新版本 v${info.versionName}：${info.notes ?: ""}"
-                    toast("开始下载新版本…")
+                    tvStatus.text = "发现新版本 v${info.versionName}，开始下载…"
                     val apk = com.ai.audiobook.update.Updater.download(
                         this@SettingsActivity, info.apkUrl,
-                        onProgress = { p -> runOnUiThread { barU.progress = (p * 100).toInt() } },
+                        onProgress = { p ->
+                            runOnUiThread {
+                                val pct = (p * 100).toInt()
+                                barU.progress = pct
+                                tvStatus.text = "下载中 $pct%（下载期间按钮已锁定，不会重复下载）"
+                            }
+                        },
                         mirror = mirror)
                     tvStatus.text = "下载完成，正在打开安装器…"
                     com.ai.audiobook.update.Updater.install(this@SettingsActivity, apk)
                 } catch (e: Exception) {
-                    tvStatus.text = ""
+                    tvStatus.text = "更新失败：${e.message?.take(60)}（可重新点击检查更新）"
                     toast(e.message ?: "检查更新失败")
+                } finally {
+                    updateBusy = false
+                    btn.isEnabled = true
+                    barU.progress = 0
                 }
             }
         }
